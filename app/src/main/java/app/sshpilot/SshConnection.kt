@@ -7,11 +7,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.connectbot.sshlib.AuthResult
 import org.connectbot.sshlib.ConnectResult
-import org.connectbot.sshlib.KnownHostsVerifier
+import org.connectbot.sshlib.HostKeyVerifier
 import org.connectbot.sshlib.SshClient
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
-import java.io.File
 
 /**
  * Una sessione SSH con il suo terminale.
@@ -20,7 +19,7 @@ import java.io.File
 class SshConnection(
     private val host: Host,
     private val privateKeyPem: String,
-    private val knownHosts: File,
+    private val verifier: HostKeyVerifier,
     private val scope: CoroutineScope,
 ) {
     private var sender: (suspend (ByteArray) -> Unit)? = null
@@ -38,7 +37,6 @@ class SshConnection(
     }
 
     suspend fun connect() = withContext(Dispatchers.IO) {
-        val verifier = KnownHostsVerifier(knownHosts, host.address)
         val client = SshClient(host.address, port = host.port, hostKeyVerifier = verifier)
         val res = client.connect()
         check(res is ConnectResult.Success) { "connessione fallita: $res" }

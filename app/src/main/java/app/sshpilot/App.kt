@@ -51,6 +51,17 @@ fun SshPilotApp(vm: MainViewModel, widthClass: WindowWidthSizeClass, unlock: sus
     BackHandler(enabled = !wide && vm.activeId != null) { vm.activeId = null }
 
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+        vm.pendingTrust?.let { req ->
+            AlertDialog(
+                onDismissRequest = { req.answer.complete(false) },
+                title = { Text("Nuovo host") },
+                text = {
+                    Text("Primo collegamento a ${req.host}.\n\nImpronta della chiave:\n${req.fingerprint}\n\nConfrontala con quella del server (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) se vuoi essere sicuro.")
+                },
+                confirmButton = { TextButton(onClick = { req.answer.complete(true) }) { Text("Fidati") } },
+                dismissButton = { TextButton(onClick = { req.answer.complete(false) }) { Text("Rifiuta") } },
+            )
+        }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 vm.message?.let {
@@ -79,13 +90,11 @@ fun SshPilotApp(vm: MainViewModel, widthClass: WindowWidthSizeClass, unlock: sus
 private fun HostPane(vm: MainViewModel, unlock: suspend () -> Unit, modifier: Modifier) {
     var showAdd by remember { mutableStateOf(false) }
     var showIdentity by remember { mutableStateOf(false) }
-    var showHostKey by remember { mutableStateOf(false) }
 
     Column(modifier.padding(12.dp)) {
         Text("SSH Pilot", style = MaterialTheme.typography.headlineSmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { showAdd = true }) { Text("Nuovo host") }
-            OutlinedButton(onClick = { showHostKey = true }) { Text("Host key") }
             OutlinedButton(onClick = { showIdentity = true }) { Text("Chiave") }
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -107,7 +116,6 @@ private fun HostPane(vm: MainViewModel, unlock: suspend () -> Unit, modifier: Mo
     }
 
     if (showAdd) AddHostDialog(onDismiss = { showAdd = false }) { vm.addHost(it); showAdd = false }
-    if (showHostKey) HostKeyDialog(onDismiss = { showHostKey = false }) { vm.addHostKey(it); showHostKey = false }
     if (showIdentity) IdentityDialog(vm, unlock) { showIdentity = false }
 }
 
@@ -165,23 +173,6 @@ private fun AddHostDialog(onDismiss: () -> Unit, onSave: (Host) -> Unit) {
                 onClick = { onSave(Host(name = name.trim(), address = address.trim(), port = port.toIntOrNull() ?: 22, user = user.trim())) }
             ) { Text("Salva") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
-    )
-}
-
-@Composable
-private fun HostKeyDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var line by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Host key") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Incolla la riga di known_hosts, ottenuta dal portatile con:\nssh-keyscan -t ed25519 <indirizzo>")
-                OutlinedTextField(line, { line = it }, label = { Text("<indirizzo> ssh-ed25519 AAAA...") })
-            }
-        },
-        confirmButton = { TextButton(enabled = line.isNotBlank(), onClick = { onSave(line) }) { Text("Aggiungi") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
     )
 }

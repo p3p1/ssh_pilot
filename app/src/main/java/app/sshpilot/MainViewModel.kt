@@ -18,13 +18,14 @@ import java.io.File
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val dir: File = app.filesDir
     private val hostsFile = File(dir, "hosts.json")
-    private val knownHostsFile = File(dir, "known_hosts")
+    private val trustFile = File(dir, "known_hosts_tofu")
     private val identity = IdentityStore(dir)
 
     val hosts = mutableStateListOf<Host>()
     val sessions = mutableStateMapOf<String, SshConnection>()
     var activeId by mutableStateOf<String?>(null)
     var message by mutableStateOf<String?>(null)
+    var pendingTrust by mutableStateOf<TrustRequest?>(null)
     var publicLine by mutableStateOf<String?>(null)
 
     init {
@@ -48,16 +49,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteHost(h: Host) {
         disconnect(h)
+        TofuVerifier.forget(trustFile, "${h.address}:${h.port}")
         hosts.remove(h)
         Host.saveAll(hostsFile, hosts)
-    }
-
-    /** Aggiunge una riga known_hosts (output di `ssh-keyscan -t ed25519 <ip>`). */
-    fun addHostKey(line: String) {
-        if (line.isBlank()) return
-        if (!knownHostsFile.exists()) knownHostsFile.createNewFile()
-        knownHostsFile.appendText(line.trim() + "\n")
-        message = "Host key aggiunta"
     }
 
     fun generateIdentity(unlock: suspend () -> Unit) {
@@ -73,11 +67,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect(h: Host, unlock: suspend () -> Unit) {
         sessions[h.id]?.let { activeId = h.id; return }
+        message = null
         viewModelScope.launch {
             try {
                 val pem = withContext(Dispatchers.Main) { secure(unlock) { identity.privateKeyPem() } }
-                if (!knownHostsFile.exists()) knownHostsFile.createNewFile()
-                val conn = SshConnection(h, pem, knownHostsFile, viewModelScope)
+                val verifier = TofuVerifier(trustFile, "${h.address}:${h.port}") { req ->
+                    pendingTrust = req
+                    try { req.answer.await() } finally { pendingTrust = null }
+                }
+                val conn = SshConnection(h, pem, verifier, viewModelScope)
                 conn.connect()
                 sessions[h.id] = conn
                 activeId = h.id
