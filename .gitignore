@@ -4,7 +4,6 @@ local.properties
 *.apk
 *.aab
 *.jks
-*.keystore
 .idea/
 *.iml
 build.log
