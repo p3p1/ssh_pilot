@@ -11,7 +11,7 @@ android {
         applicationId = "app.sshpilot"
         minSdk = 33          // Ed25519 nel provider di sistema + chiavi Keystore con finestra di autenticazione
         targetSdk = 36
-        versionCode = 3
+        versionCode = 4
         versionName = "0.1.0"
     }
 

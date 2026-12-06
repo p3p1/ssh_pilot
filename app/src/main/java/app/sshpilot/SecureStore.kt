@@ -20,38 +20,46 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object SecureStore {
     private const val ALIAS = "ssh_pilot_master"
+    private const val ALIAS_BG = "ssh_pilot_sync_master"
     private const val AUTH_WINDOW_S = 300
     private const val TRANSFORM = "AES/GCM/NoPadding"
 
-    private fun key(): SecretKey {
+    /**
+     * auth=true: serve l'impronta (chiavi per il terminale).
+     * auth=false: chiave del Keystore senza richiesta di impronta, per la sincronizzazione in background
+     * (resta legata al dispositivo e all'app, non esce dal Keystore).
+     */
+    private fun key(auth: Boolean): SecretKey {
+        val alias = if (auth) ALIAS else ALIAS_BG
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val spec = KeyGenParameterSpec.Builder(
-            ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+        val b = KeyGenParameterSpec.Builder(
+            alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
-            .setUserAuthenticationRequired(true)
-            .setUserAuthenticationParameters(
-                AUTH_WINDOW_S,
-                KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
-            )
-            .build()
+        if (auth) {
+            b.setUserAuthenticationRequired(true)
+                .setUserAuthenticationParameters(
+                    AUTH_WINDOW_S,
+                    KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+                )
+        }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            .apply { init(spec) }
+            .apply { init(b.build()) }
             .generateKey()
     }
 
-    fun encrypt(plain: ByteArray): ByteArray {
+    fun encrypt(plain: ByteArray, auth: Boolean = true): ByteArray {
         val c = Cipher.getInstance(TRANSFORM)
-        c.init(Cipher.ENCRYPT_MODE, key())
+        c.init(Cipher.ENCRYPT_MODE, key(auth))
         return c.iv + c.doFinal(plain)
     }
 
-    fun decrypt(blob: ByteArray): ByteArray {
+    fun decrypt(blob: ByteArray, auth: Boolean = true): ByteArray {
         val c = Cipher.getInstance(TRANSFORM)
-        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, blob.copyOfRange(0, 12)))
+        c.init(Cipher.DECRYPT_MODE, key(auth), GCMParameterSpec(128, blob.copyOfRange(0, 12)))
         return c.doFinal(blob, 12, blob.size - 12)
     }
 }
@@ -60,9 +68,13 @@ object SecureStore {
  * Identita SSH (Ed25519) dell'app. La chiave privata e' salvata in formato OpenSSH
  * (quello che sshlib legge) e cifrata dal Keystore; quella pubblica (32 byte) e' in chiaro.
  */
-class IdentityStore(private val dir: File) {
-    private val keyFile get() = File(dir, "id_ed25519.enc")
-    private val pubFile get() = File(dir, "id_ed25519.pub")
+class IdentityStore(
+    private val dir: File,
+    private val base: String = "id_ed25519",
+    private val auth: Boolean = true,
+) {
+    private val keyFile get() = File(dir, "$base.enc")
+    private val pubFile get() = File(dir, "$base.pub")
 
     fun exists() = keyFile.exists() && pubFile.exists()
 
@@ -71,7 +83,7 @@ class IdentityStore(private val dir: File) {
         val seed = kp.private.encoded.takeLast(32).toByteArray() // PKCS#8 Ed25519: il seme e' in coda
         val pub = kp.public.encoded.takeLast(32).toByteArray()   // X.509: la chiave grezza e' in coda
         val pem = openSshPrivateKey(seed, pub, comment)
-        keyFile.writeBytes(SecureStore.encrypt(pem.toByteArray()))
+        keyFile.writeBytes(SecureStore.encrypt(pem.toByteArray(), auth))
         pubFile.writeBytes(pub)
     }
 
@@ -82,7 +94,7 @@ class IdentityStore(private val dir: File) {
     }
 
     /** Chiave privata in formato OpenSSH. Richiede l'autenticazione (puo' lanciare UserNotAuthenticatedException). */
-    fun privateKeyPem(): String = String(SecureStore.decrypt(keyFile.readBytes()))
+    fun privateKeyPem(): String = String(SecureStore.decrypt(keyFile.readBytes(), auth))
 
     private fun sshString(b: ByteArray): ByteArray =
         ByteBuffer.allocate(4 + b.size).putInt(b.size).put(b).array()

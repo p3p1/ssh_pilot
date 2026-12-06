@@ -94,6 +94,7 @@ fun SshPilotApp(vm: MainViewModel, widthClass: WindowWidthSizeClass, unlock: sus
 private fun HostPane(vm: MainViewModel, unlock: suspend () -> Unit, modifier: Modifier) {
     var showAdd by remember { mutableStateOf(false) }
     var showIdentity by remember { mutableStateOf(false) }
+    var showSync by remember { mutableStateOf(false) }
     var groupFor by remember { mutableStateOf<Host?>(null) }
     var query by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -118,6 +119,7 @@ private fun HostPane(vm: MainViewModel, unlock: suspend () -> Unit, modifier: Mo
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { showAdd = true }) { Text("Nuovo host") }
             OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Importa") }
+            OutlinedButton(onClick = { showSync = true }) { Text("Sync") }
             OutlinedButton(onClick = { showIdentity = true }) { Text("Chiave") }
         }
         OutlinedTextField(
@@ -161,6 +163,7 @@ private fun HostPane(vm: MainViewModel, unlock: suspend () -> Unit, modifier: Mo
 
     if (showAdd) AddHostDialog(onDismiss = { showAdd = false }) { vm.addHost(it); showAdd = false }
     if (showIdentity) IdentityDialog(vm, unlock) { showIdentity = false }
+    if (showSync) SyncDialog(vm) { showSync = false }
     groupFor?.let { h ->
         GroupDialog(h, vm.hosts.map { it.group }.filter { it.isNotEmpty() }.distinct(),
             onDismiss = { groupFor = null }) { vm.setGroup(h, it); groupFor = null }

@@ -21,6 +21,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val trustFile = File(dir, "known_hosts_tofu")
     private val identity = IdentityStore(dir)
 
+    val syncKeys = SyncKeys(dir)
+    var syncPublic by mutableStateOf<Pair<String, String>?>(null)   // (riga SSH, destinatario age)
+    var syncBusy by mutableStateOf(false)
+    var syncStatus by mutableStateOf("")
+
     val hosts = mutableStateListOf<Host>()
     val sessions = mutableStateMapOf<String, SshConnection>()
     var activeId by mutableStateOf<String?>(null)
@@ -31,6 +36,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         hosts.addAll(Host.loadAll(hostsFile))
         if (identity.exists()) publicLine = identity.publicLine("ssh-pilot-fold")
+        if (syncKeys.exists()) syncPublic = syncKeys.sshPublicLine() to syncKeys.agePublic()
+    }
+
+    fun generateSyncKeys() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { syncKeys.generate() }
+                syncPublic = syncKeys.sshPublicLine() to syncKeys.agePublic()
+            } catch (e: Throwable) {
+                syncStatus = "Chiavi di sync non create: ${e.message}"
+            }
+        }
+    }
+
+    /** Sincronizza ora. Se l'host del server non e' ancora noto chiede conferma (TOFU), poi ricorda l'impronta. */
+    fun syncNow() {
+        if (syncBusy || !syncKeys.exists()) return
+        syncBusy = true
+        syncStatus = "Sincronizzazione in corso..."
+        viewModelScope.launch {
+            try {
+                val engine = SyncEngine(dir, syncKeys)
+                val res = withContext(Dispatchers.IO) {
+                    engine.run { hostId ->
+                        TofuVerifier(trustFile, hostId) { req ->
+                            pendingTrust = req
+                            try { req.answer.await() } finally { pendingTrust = null }
+                        }
+                    }
+                }
+                syncStatus = res.summary()
+                autoImport(engine)
+            } catch (e: Throwable) {
+                syncStatus = "Sync fallita: ${e.message ?: e}"
+            } finally {
+                syncBusy = false
+            }
+        }
+    }
+
+    /** Se tra i file sincronizzati c'e' ssh/homelab.conf, lo importa (aggiunge host nuovi e aggiorna i gruppi). */
+    private fun autoImport(engine: SyncEngine) {
+        val f = File(engine.plainDir, "ssh/homelab.conf")
+        if (f.exists()) importConfig(f.readText(), silentIfNoChange = true)
     }
 
     /** Esegue block; se la finestra di autenticazione e' scaduta chiede l'impronta e riprova. */
@@ -57,7 +106,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Importa da un ssh config: gli host gia' presenti (stesso indirizzo, porta e utente) aggiornano solo il gruppo. */
-    fun importConfig(text: String) {
+    fun importConfig(text: String, silentIfNoChange: Boolean = false) {
         val found = SshConfigImport.parse(text)
         var added = 0
         var updated = 0
@@ -72,6 +121,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         Host.saveAll(hostsFile, hosts)
+        if (silentIfNoChange && added == 0 && updated == 0) return
         message = if (found.isEmpty()) "Nessun host trovato nel file"
         else "Importati $added nuovi, $updated aggiornati (${found.size} host nel file)"
     }
