@@ -35,6 +35,17 @@ jobs:
         shell: bash
         run: gradle --no-daemon --console=plain :app:assembleDebug 2>&1 | tee build.log
 
+      - name: Pubblica l'APK come release "latest"
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest app/build/outputs/apk/debug/*.apk --prerelease \
+            --title "Build debug $(git rev-parse --short HEAD)" \
+            --notes "APK di debug. Ogni build ha una firma di debug diversa: disinstalla la versione precedente prima di aggiornare."
+
       - name: Pubblica il log sul ramo ci-log
         if: always()
         shell: bash
