@@ -35,6 +35,19 @@ jobs:
         shell: bash
         run: gradle --no-daemon --console=plain :app:assembleDebug 2>&1 | tee build.log
 
+      - name: Estrai le API pubbliche delle librerie (sshlib, kage)
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p /tmp/ci
+          : > /tmp/ci/api.txt
+          for j in $(find ~/.gradle -name '*.jar' | grep -iE 'sshlib|kage' | grep -v sources); do
+            echo "##### $j" >> /tmp/ci/api.txt
+            classes=$(unzip -Z1 "$j" | grep '\.class$' | grep -vE 'META-INF|module-info' | sed 's/\.class$//; s#/#.#g')
+            javap -public -cp "$j" $classes >> /tmp/ci/api.txt 2>&1 || true
+          done
+          wc -l /tmp/ci/api.txt
+
       - name: Pubblica l'APK come release "latest"
         if: success()
         shell: bash
@@ -44,7 +57,7 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest app/build/outputs/apk/debug/*.apk --prerelease \
             --title "Build debug $(git rev-parse --short HEAD)" \
-            --notes "APK di debug. Ogni build ha una firma di debug diversa: disinstalla la versione precedente prima di aggiornare."
+            --notes "APK di debug. Firma fissa: si installa sopra la versione precedente."
 
       - name: Pubblica il log sul ramo ci-log
         if: always()
@@ -64,7 +77,8 @@ jobs:
           git checkout --orphan ci-log
           git rm -rf . -q || true
           cp /tmp/ci/build.log ./build.log
-          git add build.log
+          cp /tmp/ci/api.txt ./api.txt || true
+          git add build.log api.txt
           git commit -qm "log build $GITHUB_SHA"
           git push -f origin ci-log
 

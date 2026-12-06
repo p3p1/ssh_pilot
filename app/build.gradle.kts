@@ -37,6 +37,8 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/INDEX.LIST"
             excludes += "/META-INF/io.netty.versions.properties"
+            excludes += "/META-INF/{DEPENDENCIES,LICENSE,LICENSE.txt,NOTICE,NOTICE.txt,*.kotlin_module}"
+            excludes += "/META-INF/versions/**"
         }
     }
 }
@@ -60,4 +62,7 @@ dependencies {
 
     implementation("org.connectbot.sshlib:sshlib:0.5.0")   // client SSH
     implementation("org.connectbot:termlib:0.4.0")          // terminale Compose
+
+    implementation("com.github.android-password-store:kage:0.1.0")                 // age
+    implementation("org.eclipse.jgit:org.eclipse.jgit:5.13.3.202401111512-r")     // git (ultima serie compatibile con Android)
 }
