@@ -26,6 +26,8 @@ class SshlibSessionFactory(
     private val verifierFor: (hostId: String) -> HostKeyVerifier,
 ) : SshSessionFactory() {
 
+    override fun getType(): String = "sshlib"
+
     override fun getSession(
         uri: URIish,
         credentialsProvider: CredentialsProvider?,
@@ -89,7 +91,7 @@ private class SshlibProcess(private val session: SshSession, private val client:
         runCatching { runBlocking { client.disconnect() } }
     }
 
-    private fun code(e: SessionExit): Int = when (e) {
+    private fun code(e: SessionExit?): Int = when (e) {
         is SessionExit.Status -> e.code.toInt()
         else -> 255
     }

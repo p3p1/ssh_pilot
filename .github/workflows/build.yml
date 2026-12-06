@@ -46,6 +46,9 @@ jobs:
             classes=$(unzip -Z1 "$j" | grep '\.class$' | grep -vE 'META-INF|module-info' | sed 's/\.class$//; s#/#.#g')
             javap -public -cp "$j" $classes >> /tmp/ci/api.txt 2>&1 || true
           done
+          J=$(find ~/.gradle -name 'org.eclipse.jgit-5*.jar' | grep -v sources | head -1)
+          echo "##### $J" >> /tmp/ci/api.txt
+          javap -public -cp "$J" org.eclipse.jgit.transport.SshSessionFactory org.eclipse.jgit.transport.RemoteSession >> /tmp/ci/api.txt 2>&1 || true
           wc -l /tmp/ci/api.txt
 
       - name: Pubblica l'APK come release "latest"
