@@ -12,7 +12,6 @@ import org.connectbot.sshlib.SshClient
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
 import java.io.File
-import java.security.KeyPair
 
 /**
  * Una sessione SSH con il suo terminale.
@@ -20,7 +19,7 @@ import java.security.KeyPair
  */
 class SshConnection(
     private val host: Host,
-    private val keyPair: KeyPair,
+    private val privateKeyPem: String,
     private val knownHosts: File,
     private val scope: CoroutineScope,
 ) {
@@ -44,8 +43,7 @@ class SshConnection(
         check(client.connect() is ConnectResult.Success) {
             "connessione fallita (rete, porta o host key non presente in known_hosts)"
         }
-        // TODO(API): nome esatto del metodo di autenticazione a chiave in sshlib 0.5.0
-        check(client.authenticatePublicKey(host.user, keyPair) is AuthResult.Success) {
+        check(client.authenticatePublicKey(host.user, privateKeyPem) is AuthResult.Success) {
             "autenticazione rifiutata (la chiave dell'app e' in authorized_keys?)"
         }
         val session = checkNotNull(client.openSession()) { "sessione non aperta" }

@@ -5,12 +5,9 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.io.File
 import java.nio.ByteBuffer
-import java.security.KeyFactory
-import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.spec.PKCS8EncodedKeySpec
-import java.security.spec.X509EncodedKeySpec
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -59,35 +56,54 @@ object SecureStore {
     }
 }
 
-/** Identita SSH (Ed25519) dell'app: la parte privata e' cifrata dal Keystore, quella pubblica e' in chiaro. */
+/**
+ * Identita SSH (Ed25519) dell'app. La chiave privata e' salvata in formato OpenSSH
+ * (quello che sshlib legge) e cifrata dal Keystore; quella pubblica (32 byte) e' in chiaro.
+ */
 class IdentityStore(private val dir: File) {
     private val keyFile get() = File(dir, "id_ed25519.enc")
     private val pubFile get() = File(dir, "id_ed25519.pub")
 
     fun exists() = keyFile.exists() && pubFile.exists()
 
-    fun generate() {
+    fun generate(comment: String = "ssh-pilot") {
         val kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-        keyFile.writeBytes(SecureStore.encrypt(kp.private.encoded))
-        pubFile.writeBytes(kp.public.encoded)
+        val seed = kp.private.encoded.takeLast(32).toByteArray() // PKCS#8 Ed25519: il seme e' in coda
+        val pub = kp.public.encoded.takeLast(32).toByteArray()   // X.509: la chiave grezza e' in coda
+        val pem = openSshPrivateKey(seed, pub, comment)
+        keyFile.writeBytes(SecureStore.encrypt(pem.toByteArray()))
+        pubFile.writeBytes(pub)
     }
 
     /** Riga da incollare in authorized_keys. */
     fun publicLine(label: String): String {
-        val raw = pubFile.readBytes().takeLast(32).toByteArray() // coda dell'X.509 = chiave grezza
-        val blob = sshString("ssh-ed25519".toByteArray()) + sshString(raw)
+        val blob = sshString("ssh-ed25519".toByteArray()) + sshString(pubFile.readBytes())
         return "ssh-ed25519 " + Base64.encodeToString(blob, Base64.NO_WRAP) + " " + label
     }
 
-    /** Richiede l'autenticazione dell'utente (puo' lanciare UserNotAuthenticatedException). */
-    fun keyPair(): KeyPair {
-        val priv = KeyFactory.getInstance("Ed25519")
-            .generatePrivate(PKCS8EncodedKeySpec(SecureStore.decrypt(keyFile.readBytes())))
-        val pub = KeyFactory.getInstance("Ed25519")
-            .generatePublic(X509EncodedKeySpec(pubFile.readBytes()))
-        return KeyPair(pub, priv)
-    }
+    /** Chiave privata in formato OpenSSH. Richiede l'autenticazione (puo' lanciare UserNotAuthenticatedException). */
+    fun privateKeyPem(): String = String(SecureStore.decrypt(keyFile.readBytes()))
 
     private fun sshString(b: ByteArray): ByteArray =
         ByteBuffer.allocate(4 + b.size).putInt(b.size).put(b).array()
+
+    /** Formato "openssh-key-v1", senza passphrase (la protezione e' il Keystore). */
+    private fun openSshPrivateKey(seed: ByteArray, pub: ByteArray, comment: String): String {
+        val keyType = "ssh-ed25519".toByteArray()
+        val pubBlob = sshString(keyType) + sshString(pub)
+        val check = SecureRandom().nextInt()
+        var priv = ByteBuffer.allocate(8).putInt(check).putInt(check).array() +
+            sshString(keyType) + sshString(pub) + sshString(seed + pub) + sshString(comment.toByteArray())
+        var pad = 1
+        while (priv.size % 8 != 0) {
+            priv += pad.toByte()
+            pad++
+        }
+        val out = "openssh-key-v1\u0000".toByteArray() +
+            sshString("none".toByteArray()) + sshString("none".toByteArray()) + sshString(ByteArray(0)) +
+            ByteBuffer.allocate(4).putInt(1).array() +
+            sshString(pubBlob) + sshString(priv)
+        val b64 = Base64.encodeToString(out, Base64.NO_WRAP).chunked(70).joinToString("\n")
+        return "-----BEGIN OPENSSH PRIVATE KEY-----\n$b64\n-----END OPENSSH PRIVATE KEY-----\n"
+    }
 }

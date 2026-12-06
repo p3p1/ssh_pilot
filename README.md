@@ -14,7 +14,6 @@ Tappa 1 (questa): elenco host, chiave Ed25519 nel Keystore, sessione SSH con ter
 Limiti noti della tappa 1:
 - la dimensione del terminale non viene ancora comunicata al server (vim/htop a dimensione fissa);
 - l'host key va incollata a mano (`ssh-keyscan -t ed25519 <ip>`), niente richiesta al primo collegamento;
-- il nome del metodo di autenticazione a chiave in sshlib va verificato con la build (`SshConnection.kt`).
 
 ## Build
 

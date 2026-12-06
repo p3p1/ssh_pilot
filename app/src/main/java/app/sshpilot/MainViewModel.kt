@@ -63,7 +63,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun generateIdentity(unlock: suspend () -> Unit) {
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.Main) { secure(unlock) { identity.generate() } }
+                withContext(Dispatchers.Main) { secure(unlock) { identity.generate("ssh-pilot-fold") } }
                 publicLine = identity.publicLine("ssh-pilot-fold")
             } catch (e: Throwable) {
                 message = "Chiave non creata: ${e.message}"
@@ -75,9 +75,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         sessions[h.id]?.let { activeId = h.id; return }
         viewModelScope.launch {
             try {
-                val kp = withContext(Dispatchers.Main) { secure(unlock) { identity.keyPair() } }
+                val pem = withContext(Dispatchers.Main) { secure(unlock) { identity.privateKeyPem() } }
                 if (!knownHostsFile.exists()) knownHostsFile.createNewFile()
-                val conn = SshConnection(h, kp, knownHostsFile, viewModelScope)
+                val conn = SshConnection(h, pem, knownHostsFile, viewModelScope)
                 conn.connect()
                 sessions[h.id] = conn
                 activeId = h.id
