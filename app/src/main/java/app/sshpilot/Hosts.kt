@@ -12,16 +12,18 @@ data class Host(
     val address: String,
     val port: Int = 22,
     val user: String = "root",
+    val group: String = "",
 ) {
     fun toJson() = JSONObject()
         .put("id", id).put("name", name).put("address", address)
-        .put("port", port).put("user", user)
+        .put("port", port).put("user", user).put("group", group)
 
     companion object {
         fun fromJson(o: JSONObject) = Host(
             id = o.getString("id"), name = o.getString("name"),
             address = o.getString("address"), port = o.optInt("port", 22),
             user = o.optString("user", "root"),
+            group = o.optString("group", ""),
         )
 
         fun loadAll(file: File): List<Host> {

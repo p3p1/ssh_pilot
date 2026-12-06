@@ -47,6 +47,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Host.saveAll(hostsFile, hosts)
     }
 
+    val collapsed = mutableStateMapOf<String, Boolean>()
+
+    fun setGroup(h: Host, group: String) {
+        val i = hosts.indexOfFirst { it.id == h.id }
+        if (i < 0) return
+        hosts[i] = h.copy(group = group.trim())
+        Host.saveAll(hostsFile, hosts)
+    }
+
+    /** Importa da un ssh config: gli host gia' presenti (stesso indirizzo, porta e utente) aggiornano solo il gruppo. */
+    fun importConfig(text: String) {
+        val found = SshConfigImport.parse(text)
+        var added = 0
+        var updated = 0
+        for (f in found) {
+            val i = hosts.indexOfFirst { it.address == f.address && it.port == f.port && it.user == f.user }
+            if (i >= 0) {
+                if (f.group.isNotEmpty() && hosts[i].group != f.group) {
+                    hosts[i] = hosts[i].copy(group = f.group); updated++
+                }
+            } else {
+                hosts.add(Host(name = f.name, address = f.address, port = f.port, user = f.user, group = f.group)); added++
+            }
+        }
+        Host.saveAll(hostsFile, hosts)
+        message = if (found.isEmpty()) "Nessun host trovato nel file"
+        else "Importati $added nuovi, $updated aggiornati (${found.size} host nel file)"
+    }
+
     fun deleteHost(h: Host) {
         disconnect(h)
         TofuVerifier.forget(trustFile, "${h.address}:${h.port}")

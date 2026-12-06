@@ -1,6 +1,10 @@
 package app.sshpilot
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -90,33 +94,96 @@ fun SshPilotApp(vm: MainViewModel, widthClass: WindowWidthSizeClass, unlock: sus
 private fun HostPane(vm: MainViewModel, unlock: suspend () -> Unit, modifier: Modifier) {
     var showAdd by remember { mutableStateOf(false) }
     var showIdentity by remember { mutableStateOf(false) }
+    var groupFor by remember { mutableStateOf<Host?>(null) }
+    var query by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (text != null) vm.importConfig(text) else vm.message = "File non leggibile"
+        }
+    }
+
+    val q = query.trim()
+    val filtered = vm.hosts.filter {
+        q.isEmpty() || it.name.contains(q, true) || it.address.contains(q, true) || it.group.contains(q, true)
+    }
+    // Ordine dei gruppi = ordine di comparsa nell'elenco; "senza gruppo" in fondo.
+    val groups = filtered.groupBy { it.group }.entries.sortedBy { it.key.isEmpty() }
 
     Column(modifier.padding(12.dp)) {
         Text("SSH Pilot", style = MaterialTheme.typography.headlineSmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { showAdd = true }) { Text("Nuovo host") }
+            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Importa") }
             OutlinedButton(onClick = { showIdentity = true }) { Text("Chiave") }
         }
+        OutlinedTextField(
+            query, { query = it }, label = { Text("Cerca") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         LazyColumn(Modifier.fillMaxSize()) {
-            items(vm.hosts, key = { it.id }) { h ->
-                val open = vm.sessions.containsKey(h.id)
-                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text(h.name, style = MaterialTheme.typography.titleMedium)
-                    Text("${h.user}@${h.address}:${h.port}", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.connect(h, unlock) }) { Text(if (open) "Apri" else "Connetti") }
-                        if (open) OutlinedButton(onClick = { vm.disconnect(h) }) { Text("Chiudi") }
-                        TextButton(onClick = { vm.deleteHost(h) }) { Text("Elimina") }
+            groups.forEach { (g, list) ->
+                val key = g.ifEmpty { "Senza gruppo" }
+                val isCollapsed = q.isEmpty() && vm.collapsed[g] == true
+                item(key = "group:$g") {
+                    Text(
+                        "${if (isCollapsed) "▸" else "▾"} $key (${list.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { vm.collapsed[g] = !isCollapsed }
+                            .padding(vertical = 10.dp),
+                    )
+                }
+                if (!isCollapsed) {
+                    items(list, key = { it.id }) { h ->
+                        val open = vm.sessions.containsKey(h.id)
+                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                            Text(h.name, style = MaterialTheme.typography.titleMedium)
+                            Text("${h.user}@${h.address}:${h.port}", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { vm.connect(h, unlock) }) { Text(if (open) "Apri" else "Connetti") }
+                                if (open) OutlinedButton(onClick = { vm.disconnect(h) }) { Text("Chiudi") }
+                                TextButton(onClick = { groupFor = h }) { Text("Gruppo") }
+                                TextButton(onClick = { vm.deleteHost(h) }) { Text("Elimina") }
+                            }
+                        }
+                        HorizontalDivider()
                     }
                 }
-                HorizontalDivider()
             }
         }
     }
 
     if (showAdd) AddHostDialog(onDismiss = { showAdd = false }) { vm.addHost(it); showAdd = false }
     if (showIdentity) IdentityDialog(vm, unlock) { showIdentity = false }
+    groupFor?.let { h ->
+        GroupDialog(h, vm.hosts.map { it.group }.filter { it.isNotEmpty() }.distinct(),
+            onDismiss = { groupFor = null }) { vm.setGroup(h, it); groupFor = null }
+    }
+}
+
+@Composable
+private fun GroupDialog(h: Host, existing: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var group by remember { mutableStateOf(h.group) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Gruppo di ${h.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(group, { group = it }, label = { Text("Gruppo (vuoto = nessuno)") }, singleLine = true)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    existing.forEach { g -> TextButton(onClick = { group = g }) { Text(g) } }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(group) }) { Text("Salva") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
 }
 
 @Composable
@@ -156,6 +223,7 @@ private fun AddHostDialog(onDismiss: () -> Unit, onSave: (Host) -> Unit) {
     var address by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("22") }
     var user by remember { mutableStateOf("root") }
+    var group by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nuovo host") },
@@ -165,12 +233,13 @@ private fun AddHostDialog(onDismiss: () -> Unit, onSave: (Host) -> Unit) {
                 OutlinedTextField(address, { address = it }, label = { Text("Indirizzo") }, singleLine = true)
                 OutlinedTextField(port, { port = it }, label = { Text("Porta") }, singleLine = true)
                 OutlinedTextField(user, { user = it }, label = { Text("Utente") }, singleLine = true)
+                OutlinedTextField(group, { group = it }, label = { Text("Gruppo (facoltativo)") }, singleLine = true)
             }
         },
         confirmButton = {
             TextButton(
                 enabled = name.isNotBlank() && address.isNotBlank(),
-                onClick = { onSave(Host(name = name.trim(), address = address.trim(), port = port.toIntOrNull() ?: 22, user = user.trim())) }
+                onClick = { onSave(Host(name = name.trim(), address = address.trim(), port = port.toIntOrNull() ?: 22, user = user.trim(), group = group.trim())) }
             ) { Text("Salva") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
