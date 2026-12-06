@@ -11,8 +11,18 @@ android {
         applicationId = "app.sshpilot"
         minSdk = 33          // Ed25519 nel provider di sistema + chiavi Keystore con finestra di autenticazione
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        // Chiave fissa: ogni build si installa sopra la precedente senza perdere i dati (chiave SSH).
+        getByName("debug") {
+            storeFile = file("sshpilot.keystore")
+            storePassword = "sshpilot"
+            keyAlias = "sshpilot"
+            keyPassword = "sshpilot"
+        }
     }
 
     buildFeatures { compose = true }
