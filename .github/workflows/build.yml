@@ -1,0 +1,57 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Build debug APK
+        shell: bash
+        run: gradle --no-daemon --console=plain :app:assembleDebug 2>&1 | tee build.log
+
+      - name: Pubblica il log sul ramo ci-log
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p /tmp/ci
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "esito: ${{ job.status }}"
+            echo "----- errori -----"
+            grep -E '^e: |error:|What went wrong|Could not resolve|FAILED|Execution failed' build.log | head -80 || true
+            echo "----- coda del log -----"
+            tail -n 120 build.log || true
+          } > /tmp/ci/build.log
+          git config user.name "ci"
+          git config user.email "ci@users.noreply.github.com"
+          git checkout --orphan ci-log
+          git rm -rf . -q || true
+          cp /tmp/ci/build.log ./build.log
+          git add build.log
+          git commit -qm "log build $GITHUB_SHA"
+          git push -f origin ci-log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ssh-pilot-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
