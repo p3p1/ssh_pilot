@@ -40,9 +40,8 @@ class SshConnection(
     suspend fun connect() = withContext(Dispatchers.IO) {
         val verifier = KnownHostsVerifier(knownHosts, host.address)
         val client = SshClient(host.address, port = host.port, hostKeyVerifier = verifier)
-        check(client.connect() is ConnectResult.Success) {
-            "connessione fallita (rete, porta o host key non presente in known_hosts)"
-        }
+        val res = client.connect()
+        check(res is ConnectResult.Success) { "connessione fallita: $res" }
         check(client.authenticatePublicKey(host.user, privateKeyPem) is AuthResult.Success) {
             "autenticazione rifiutata (la chiave dell'app e' in authorized_keys?)"
         }
